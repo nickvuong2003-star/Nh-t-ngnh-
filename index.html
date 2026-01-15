@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Mini Game – Nhặt Đồng Nhỏ</title>
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+
+<style>
+body{
+    margin:0;
+    font-family:'Segoe UI',sans-serif;
+    background:linear-gradient(#f8dcb0,#fff1d8);
+    overflow:hidden;
+}
+
+/* Screens */
+.screen{
+    position:fixed;
+    inset:0;
+    background:rgba(255,245,225,.96);
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+    text-align:center;
+    z-index:10;
+}
+
+button{
+    background:#ffb703;
+    border:none;
+    padding:14px 30px;
+    font-size:18px;
+    border-radius:16px;
+    font-weight:bold;
+    color:#5a2d00;
+    margin-top:20px;
+}
+
+/* HUD */
+#hud{
+    position:fixed;
+    top:12px;
+    left:12px;
+    font-weight:bold;
+    color:#7a3e00;
+    z-index:5;
+    line-height:1.4;
+}
+
+/* Canvas */
+canvas{
+    display:block;
+    margin:auto;
+    background:linear-gradient(#ffd9a8,#fff);
+}
+
+/* Leaderboard */
+#leaderboard{
+    background:#fff2dc;
+    border-radius:18px;
+    padding:14px;
+    width:90%;
+    max-width:340px;
+    margin-top:16px;
+}
+.rank{
+    display:flex;
+    justify-content:space-between;
+    padding:6px 0;
+}
+.rank.top{
+    color:#d97706;
+    font-weight:bold;
+}
+
+/* Sparkle */
+.sparkle{
+    position:absolute;
+    width:6px;
+    height:6px;
+    border-radius:50%;
+    background:gold;
+    animation:sparkle .5s linear forwards;
+}
+@keyframes sparkle{
+    to{opacity:0;transform:translateY(-20px) scale(2);}
+}
+
+/* Glow + Pulse */
+.glow{
+    animation:pulse 1.2s infinite;
+}
+@keyframes pulse{
+    0%{transform:scale(1);}
+    50%{transform:scale(1.2);}
+    100%{transform:scale(1);}
+}
+</style>
+</head>
+
+<body>
+
+<!-- START -->
+<div id="start" class="screen">
+    <h2>Mini Game</h2>
+    <h1>✨ NHẶT ĐỒNG NHỎ ✨</h1>
+    <p>Tap trái / phải để né chướng ngại</p>
+    <p>🎯 1000 xu → 🧺 Giỏ cá</p>
+    <button onclick="startGame()">BẮT ĐẦU</button>
+</div>
+
+<!-- MILESTONE -->
+<div id="milestone" class="screen" style="display:none">
+    <h2>🎉 CHÚC MỪNG 🎉</h2>
+    <p>Bạn đạt <b id="mileText"></b> xu</p>
+    <p>🧺 Giỏ cá xuất hiện!</p>
+</div>
+
+<!-- GAME OVER -->
+<div id="over" class="screen" style="display:none">
+    <h2>🏆 KẾT QUẢ</h2>
+    <pre id="result"></pre>
+
+    <div id="leaderboard">
+        <h3>Bảng xếp hạng</h3>
+        <div class="rank top">🥇 Lê Hoàng L <span>10,000</span></div>
+        <div class="rank top">🥈 Bùi Quang H <span>12,345</span></div>
+        <div class="rank top">🥉 Nguyễn Thảo <span>8,000</span></div>
+        <hr>
+        <div class="rank">4. Nguyễn Tấn T <span>5,700</span></div>
+        <div class="rank">5. Mai Thanh T <span>4,300</span></div>
+    </div>
+
+    <button onclick="location.reload()">CHƠI LẠI</button>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+💰 Xu: <span id="coin">0</span><br>
+🧺 Giỏ cá: <span id="basket">0</span><br>
+📏 Điểm: <span id="score">0</span>
+</div>
+
+<canvas id="game" width="360" height="640"></canvas>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+let run=false;
+let player,coins=[],obs=[],baskets=[];
+let coin=0,score=0,basket=0;
+let speed=4;
+let nextMilestone=1000;
+let milestoneLock=false;
+
+const lanes=[60,160,260];
+
+// Sounds
+const sCoin=new Audio("https://assets.mixkit.co/sfx/preview/mixkit-coin-win-notification-1992.mp3");
+const sOver=new Audio("https://assets.mixkit.co/sfx/preview/mixkit-arcade-retro-game-over-213.wav");
+
+function startGame(){
+    document.getElementById("start").style.display="none";
+    init();
+    run=true;
+    loop();
+}
+
+function init(){
+    player={lane:1,y:520};
+    coins=[];obs=[];baskets=[];
+    coin=0;score=0;basket=0;
+    speed=4;
+    nextMilestone=1000;
+    milestoneLock=false;
+}
+
+// Controls
+canvas.addEventListener("touchstart",e=>{
+    const x=e.touches[0].clientX;
+    if(x<window.innerWidth/2) player.lane=Math.max(0,player.lane-1);
+    else player.lane=Math.min(2,player.lane+1);
+});
+
+// Sparkle
+function sparkle(x,y){
+    const s=document.createElement("div");
+    s.className="sparkle";
+    s.style.left=x+"px";
+    s.style.top=y+"px";
+    document.body.appendChild(s);
+    setTimeout(()=>s.remove(),500);
+}
+
+// Spawns
+const spawnCoin=()=>coins.push({lane:Math.floor(Math.random()*3),y:-20});
+const spawnObs =()=>obs.push({lane:Math.floor(Math.random()*3),y:-40});
+const spawnBasket=()=>baskets.push({lane:Math.floor(Math.random()*3),y:-80});
+
+// Milestone popup
+function showMilestone(val){
+    document.getElementById("mileText").innerText=val;
+    const m=document.getElementById("milestone");
+    m.style.display="flex";
+    setTimeout(()=>m.style.display="none",1200);
+}
+
+function loop(){
+    if(!run) return;
+    ctx.clearRect(0,0,360,640);
+
+    // Player (Cô Tấm placeholder)
+    ctx.fillStyle="#8d5524";
+    ctx.beginPath();
+    ctx.arc(lanes[player.lane],player.y,18,0,Math.PI*2);
+    ctx.fill();
+
+    // Coins
+    ctx.fillStyle="gold";
+    coins.forEach(c=>{
+        c.y+=speed;
+        ctx.beginPath();
+        ctx.arc(lanes[c.lane],c.y,8,0,Math.PI*2);
+        ctx.fill();
+        if(c.lane===player.lane && Math.abs(c.y-player.y)<20){
+            coin++;
+            sCoin.play();
+            navigator.vibrate?.(20);
+            sparkle(lanes[c.lane],player.y);
+            coins.splice(coins.indexOf(c),1);
+        }
+    });
+
+    // Baskets (Glow)
+    baskets.forEach(b=>{
+        b.y+=speed*.7;
+        ctx.save();
+        ctx.fillStyle="#ff8c00";
+        ctx.shadowColor="gold";
+        ctx.shadowBlur=20;
+        ctx.fillRect(lanes[b.lane]-18,b.y,36,28);
+        ctx.restore();
+
+        if(b.lane===player.lane && Math.abs(b.y-player.y)<26){
+            basket++;
+            navigator.vibrate?.(60);
+            sparkle(lanes[b.lane],player.y);
+            baskets.splice(baskets.indexOf(b),1);
+        }
+    });
+
+    // Obstacles
+    ctx.fillStyle="#c0392b";
+    obs.forEach(o=>{
+        o.y+=speed;
+        ctx.fillRect(lanes[o.lane]-16,o.y,32,32);
+        if(o.lane===player.lane && Math.abs(o.y-player.y)<24){
+            endGame();
+        }
+    });
+
+    if(Math.random()<0.03) spawnCoin();
+    if(Math.random()<0.02) spawnObs();
+
+    // Milestone
+    if(coin>=nextMilestone && !milestoneLock){
+        spawnBasket();
+        showMilestone(nextMilestone);
+        milestoneLock=true;
+        setTimeout(()=>{
+            milestoneLock=false;
+            nextMilestone+=1000;
+        },1500);
+    }
+
+    score++;
+    speed+=0.001;
+
+    document.getElementById("coin").innerText=coin;
+    document.getElementById("basket").innerText=basket;
+    document.getElementById("score").innerText=score;
+
+    requestAnimationFrame(loop);
+}
+
+function endGame(){
+    run=false;
+    sOver.play();
+    navigator.vibrate?.([100,50,100]);
+    const voucher=Math.floor(basket/3);
+    document.getElementById("result").innerText=
+`💰 Xu: ${coin}
+🧺 Giỏ cá: ${basket}
+
+☕ Đổi quà:
+${voucher} Voucher Highlands Coffee`;
+    document.getElementById("over").style.display="flex";
+}
+</script>
+</body>
+</html>
